@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <title>강화 검 게임</title>
+  <style>
+    body { margin:0; font-family:Arial,sans-serif; background:#111; color:#fff; }
+    .hidden{display:none}
+    .center{display:flex;justify-content:center;align-items:center;height:100vh}
+    .box{background:#1c1c1c;padding:20px;border-radius:10px;width:300px}
+    input,button{width:100%;margin-top:10px;padding:10px;border-radius:6px;border:none}
+    button{background:#444;color:#fff}
+    header{padding:15px;background:#000;text-align:center;font-size:22px;font-weight:bold}
+    .profile{padding:10px;background:#1a1a1a;display:flex;justify-content:space-between;align-items:center}
+    .game{text-align:center;padding:30px}
+    .sword{font-size:80px;margin:20px 0}
+  </style>
+</head>
+<body>
+
+<div id="auth" class="center">
+  <div class="box">
+    <h2 id="authTitle">로그인</h2>
+    <input id="username" placeholder="아이디" />
+    <input id="password" type="password" placeholder="비밀번호" />
+    <button onclick="login()">로그인</button>
+    <button onclick="toggleAuth()">회원가입</button>
+  </div>
+</div>
+
+<div id="main" class="hidden">
+  <header id="nickname"></header>
+  <div class="profile">
+    <div>
+      <button onclick="checkIn()">출석체크</button>
+      <div id="checkinTime"></div>
+
+  <div class="profile" style="flex-direction:column;gap:8px">
+    <strong>송금</strong>
+    <input id="transferNick" placeholder="받는 사람 닉네임" />
+    <input id="transferAmount" type="number" placeholder="송금할 골드" />
+    <button onclick="transferGold()">송금</button>
+  </div>
+    </div>
+    <div>
+      <div id="gold">0G</div>
+      <button onclick="logout()">로그아웃</button>
+    </div>
+  </div>
+
+  <div class="game">
+    <h3>🏆 랭킹 (TOP 50)</h3>
+    <div style="display:flex;gap:10px;justify-content:center;margin-bottom:10px">
+      <button onclick="showGoldRank()">골드 랭킹</button>
+      <button onclick="showLevelRank()">강화 랭킹</button>
+    </div>
+    <div id="ranking" style="max-height:200px;overflow:auto;border:1px solid #333;padding:5px"></div>
+    <hr>
+    <div class="sword">🗡️</div>
+    <div id="level">0강 검</div>
+    <div id="cost"></div>
+    <div id="rates"></div>
+    <button onclick="enhance()">강화</button>
+    <button onclick="sell()">판매</button>
+    <hr>
+    <div>파괴방지권: <span id="shield">0</span>개</div>
+    <hr>
+    <div>특성: <span id="trait">없음</span></div>
+    <button onclick="addTrait()">특성 붙이기</button>
+    <button onclick="buyShield()">파괴방지권 구매 (10,000G)</button>
+  </div>
+</div>
+
+<script>
+let isSignup=false;
+let user=null;
+
+// 자동 로그인
+window.onload=()=>{
+  const last=localStorage.getItem('currentUser');
+  if(last){ user=last; loadGame(); }
+}
+
+function toggleAuth(){isSignup=!isSignup;authTitle.innerText=isSignup?'회원가입':'로그인';}
+
+function login(){
+  const id=username.value, pw=password.value;
+  if(isSignup){
+    if(localStorage.getItem('user_'+id))return alert('이미 존재');
+    localStorage.setItem('user_'+id,JSON.stringify({pw,gold:100000,level:0,lastCheck:0,shield:0,trait:null,traitCount:0}));
+  }
+  const saved=localStorage.getItem('user_'+id);
+  if(!saved)return alert('계정없음');
+  const d=JSON.parse(saved);
+  if(d.pw!==pw)return alert('비번오류');
+  user=id; localStorage.setItem('currentUser',id); loadGame();
+}
+
+function logout(){
+  if(!confirm('정말로 로그아웃하시겠습니까?'))return;
+  localStorage.removeItem('currentUser');
+  location.reload();
+}
+
+function loadGame(){auth.classList.add('hidden');main.classList.remove('hidden');updateUI();}
+function getD(){return JSON.parse(localStorage.getItem('user_'+user));}
+function saveD(d){localStorage.setItem('user_'+user,JSON.stringify(d));}
+
+function successRate(lv){ if(lv===0)return 100; let r=100-lv*5; return r<1?1:r; }
+
+function updateUI(){
+  const d=getD();
+  nickname.innerText=user;
+  gold.innerText=d.gold.toLocaleString()+'G';
+  level.innerText=d.level+'강 검';
+  shield.innerText=d.shield;
+  trait.innerText=d.trait?d.trait:'없음';
+  cost.innerText='강화 비용: '+((d.level+1)*1000).toLocaleString()+'G';
+  const s=successRate(d.level);
+  rates.innerText=`성공 ${s}% / 실패 ${95-s}% / 파괴 5%`;
+  updateCheckIn();
+  showGoldRank();
+}
+
+function enhance(){
+  const d=getD();
+  const cost=(d.level+1)*1000;
+  if(d.gold<cost)return alert('골드 부족');
+
+  d.gold-=cost;
+  const roll=Math.random()*100;
+  const s=successRate(d.level);
+
+  // 파괴 확률: 항상 5%
+  const destroyRate=5;
+
+  if(roll < s){
+    d.level++;
+    alert('강화 성공');
+  } else if(roll >= s && roll < s + destroyRate){
+    // 파괴 판정
+    if(d.shield > 0){
+      d.shield--;
+      alert('파괴방지권 사용! 파괴를 막았습니다');
+    } else {
+      d.level = 0;
+      alert('검 파괴! 0강으로 초기화');
+    }
+  } else {
+    // 일반 실패
+    if( d.level > 0) d.level--;
+    alert('강화 실패 (강화 -1)');
+  }
+
+  saveD(d);
+  updateUI();
+}
+
+function sell(){
+  const d=getD();
+  let mult=1;
+  if(d.trait==='골드')mult=2;
+  if(d.trait==='다이아')mult=4;
+  if(d.trait==='에메랄드')mult=7;
+  if(d.trait==='무지개')mult=10;
+  const base = Math.pow(d.level + 1, 2) * 5000;
+  const p = base * mult;
+  d.gold += p;
+  d.level = 0;
+  alert(p.toLocaleString()+'G 획득 (특성 배수 x'+mult+')');
+  saveD(d);
+  updateUI();
+}
+
+function buyShield(){
+  const d=getD();
+  if(d.gold<10000)return alert('골드 부족');
+  d.gold-=10000; d.shield++; saveD(d); updateUI();
+}
+
+function checkIn(){
+  const d=getD(); const now=Date.now();
+  if(now-d.lastCheck<86400000)return alert('이미 출석');
+  d.lastCheck=now; d.gold+=100000; saveD(d); updateUI();
+}
+
+function updateCheckIn(){
+  const d=getD(); const diff=86400000-(Date.now()-d.lastCheck);
+  checkinTime.innerText=diff<=0?'출석 가능':`다음 출석까지 ${Math.floor(diff/3600000)}시간`;
+}
+function getAllUsers(){
+  return Object.keys(localStorage)
+    .filter(k=>k.startsWith('user_'))
+    .map(k=>({name:k.replace('user_',''),...JSON.parse(localStorage.getItem(k))}));
+}
+
+function showGoldRank(){
+  const list=getAllUsers().sort((a,b)=>b.gold-a.gold).slice(0,50);
+  ranking.innerHTML=list.map((u,i)=>`${i+1}. ${u.name} - ${u.gold.toLocaleString()}G`).join('<br>');
+}
+
+function showLevelRank(){
+  const list=getAllUsers().sort((a,b)=>b.level-a.level).slice(0,50);
+  ranking.innerHTML=list.map((u,i)=>`${i+1}. ${u.name} - ${u.level}강`).join('<br>');
+}
+function addTrait(){
+  const d=getD();
+  const cost = 700000 + d.traitCount * 100000;
+  if(d.gold < cost) return alert('골드 부족 ('+cost.toLocaleString()+'G 필요)');
+
+  d.gold -= cost;
+  d.traitCount++;
+
+  const r=Math.random()*100;
+  if(r<60)d.trait='골드';
+  else if(r<85)d.trait='다이아';
+  else if(r<95)d.trait='에메랄드';
+  else d.trait='무지개';
+
+  alert('특성 부여: '+d.trait);
+  saveD(d);
+  updateUI();
+}
+
+function transferGold(){
+  const toNick=document.getElementById('transferNick').value.trim();
+  const amount=parseInt(document.getElementById('transferAmount').value);
+  if(!toNick||!amount||amount<=0) return alert('입력 오류');
+  if(toNick===user) return alert('자기 자신에게는 송금 불가');
+
+  const d=getD();
+  if(d.gold<amount) return alert('골드 부족');
+
+  const target=localStorage.getItem('user_'+toNick);
+  if(!target) return alert('존재하지 않는 닉네임');
+
+  const td=JSON.parse(target);
+  d.gold-=amount;
+  td.gold+=amount;
+
+  saveD(d);
+  localStorage.setItem('user_'+toNick,JSON.stringify(td));
+  updateUI();
+  alert(toNick+'에게 '+amount.toLocaleString()+'G 송금 완료');
+}
+</script>
+</body>
+</html>
